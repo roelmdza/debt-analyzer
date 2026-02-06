@@ -472,6 +472,29 @@ select {
   gap: 0.6rem;
 }
 
+.report-type-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.type-tab {
+  border: 1px solid var(--border);
+  background: #fffaf3;
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.type-tab.active {
+  border-color: var(--accent-2);
+  background: #e5f5ec;
+  color: var(--accent-2);
+}
+
 .report-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -537,6 +560,12 @@ select {
   gap: 1rem;
 }
 
+.category-report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
 .debtor-header {
   display: flex;
   justify-content: space-between;
@@ -548,6 +577,18 @@ select {
 .debtor-transactions {
   display: grid;
   gap: 0.5rem;
+}
+
+.category-summary {
+  display: grid;
+  justify-items: end;
+  gap: 0.1rem;
+}
+
+.category-percentage {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .report-table {

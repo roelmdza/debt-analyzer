@@ -4,12 +4,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { supabase } from '../db.js';
 import { extractStatement } from '../services/extraction.js';
+import { normalizeTransactionCategory } from '../services/transaction-categories.js';
 
 const router = Router();
 
 const uploadDir = path.resolve(process.cwd(), 'uploads');
 fs.mkdirSync(uploadDir, { recursive: true });
 const upload = multer({ dest: uploadDir });
+
+function resolveCategory(txn = {}) {
+  return (
+    normalizeTransactionCategory({
+      rawCategory: txn.category,
+      description: txn.description,
+      merchant: txn.merchant,
+      amount: txn.amount
+    }) || 'Otros'
+  );
+}
 
 router.get('/', async (req, res) => {
   const { data, error } = await supabase
@@ -67,7 +79,7 @@ router.post('/upload', upload.single('file'), async (req, res) => {
       amount: txn.amount,
       currency: txn.currency || statement?.currency || 'USD',
       merchant: txn.merchant || null,
-      category: txn.category || null
+      category: resolveCategory(txn)
     }));
 
     let inserted = [];
@@ -84,7 +96,12 @@ router.post('/upload', upload.single('file'), async (req, res) => {
       inserted = insertedRows;
     }
 
-    return res.status(201).json({ statement: created, transactions: inserted });
+    const normalizedInserted = (inserted || []).map((txn) => ({
+      ...txn,
+      category: resolveCategory(txn)
+    }));
+
+    return res.status(201).json({ statement: created, transactions: normalizedInserted });
   } catch (error) {
     return res.status(500).json({ error: error.message });
   }
@@ -161,7 +178,7 @@ router.post('/:id/extract', upload.single('file'), async (req, res) => {
       amount: txn.amount,
       currency: txn.currency || statement?.currency || 'USD',
       merchant: txn.merchant || null,
-      category: txn.category || null
+      category: resolveCategory(txn)
     }));
 
     let inserted = [];
@@ -178,7 +195,12 @@ router.post('/:id/extract', upload.single('file'), async (req, res) => {
       inserted = insertedRows;
     }
 
-    return res.json({ statement, transactions: inserted });
+    const normalizedInserted = (inserted || []).map((txn) => ({
+      ...txn,
+      category: resolveCategory(txn)
+    }));
+
+    return res.json({ statement, transactions: normalizedInserted });
   } catch (error) {
     return res.status(500).json({ error: error.message });
   }
@@ -195,7 +217,12 @@ router.get('/:id/transactions', async (req, res) => {
     return res.status(500).json({ error: error.message });
   }
 
-  return res.json({ transactions: data });
+  const normalizedTransactions = (data || []).map((txn) => ({
+    ...txn,
+    category: resolveCategory(txn)
+  }));
+
+  return res.json({ transactions: normalizedTransactions });
 });
 
 export default router;

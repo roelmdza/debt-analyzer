@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import {
+  REPORT_TYPES,
   createAssignment,
   createDebtor,
   deleteAssignment,
@@ -11,7 +12,7 @@ import {
   deleteStatement,
   getDebtors,
   getManualTransactions,
-  getReportSummary,
+  getReport,
   getStatementReport,
   getStatementTransactions,
   getStatements,
@@ -27,6 +28,19 @@ const currencyFormatter = new Intl.NumberFormat('es-MX', {
 function formatCurrency(value) {
   return currencyFormatter.format(Number(value || 0));
 }
+
+const REPORT_TYPE_OPTIONS = [
+  {
+    id: REPORT_TYPES.DEBTOR_SUMMARY,
+    label: 'Deudas por deudor',
+    description: 'Agrupa asignaciones y transacciones extra por deudor.'
+  },
+  {
+    id: REPORT_TYPES.EXPENSES_BY_CATEGORY,
+    label: 'Gastos por categoria',
+    description: 'Agrupa gastos del estado por categoria para detectar en que se gasta.'
+  }
+];
 
 function StatusPill({ status }) {
   return <span className={`pill pill-${status}`}>{status}</span>;
@@ -175,6 +189,7 @@ export default function App() {
     txnDate: ''
   });
 
+  const [selectedReportType, setSelectedReportType] = useState(REPORT_TYPES.DEBTOR_SUMMARY);
   const [reportFilters, setReportFilters] = useState({ statementIds: [], debtorIds: [] });
   const [reportSummary, setReportSummary] = useState(null);
   const [reportLoading, setReportLoading] = useState(false);
@@ -188,6 +203,11 @@ export default function App() {
     if (!selectedStatement) return null;
     return statements.find((statement) => statement.id === selectedStatement) || null;
   }, [selectedStatement, statements]);
+
+  const isDebtorReportSelected = selectedReportType === REPORT_TYPES.DEBTOR_SUMMARY;
+  const selectedReportOption =
+    REPORT_TYPE_OPTIONS.find((option) => option.id === selectedReportType) ||
+    REPORT_TYPE_OPTIONS[0];
 
   const loadBase = async () => {
     setLoading(true);
@@ -384,6 +404,14 @@ export default function App() {
     setView('dashboard');
   };
 
+  const handleReportTypeChange = (nextType) => {
+    if (nextType === selectedReportType) return;
+    setSelectedReportType(nextType);
+    setReportSummary(null);
+    setReportError('');
+    setReportFeedback('');
+  };
+
   const toggleFilterSelection = (key, id) => {
     setReportFilters((prev) => {
       const current = new Set(prev[key]);
@@ -409,7 +437,7 @@ export default function App() {
       setReportError('Selecciona al menos un estado.');
       return;
     }
-    if (reportFilters.debtorIds.length === 0) {
+    if (isDebtorReportSelected && reportFilters.debtorIds.length === 0) {
       setReportError('Selecciona al menos un deudor.');
       return;
     }
@@ -417,7 +445,13 @@ export default function App() {
     setReportError('');
     setReportFeedback('');
     try {
-      const data = await getReportSummary(reportFilters);
+      const data = await getReport({
+        type: selectedReportType,
+        filters: {
+          statementIds: reportFilters.statementIds,
+          ...(isDebtorReportSelected ? { debtorIds: reportFilters.debtorIds } : {})
+        }
+      });
       setReportSummary(data);
     } catch (err) {
       setReportError(err.message);
@@ -430,31 +464,63 @@ export default function App() {
     if (!reportSummary) return '';
     const lines = [];
     const now = new Date();
-    lines.push('Reporte de deudas');
+    const isCategoryReport = reportSummary.type === REPORT_TYPES.EXPENSES_BY_CATEGORY;
+
+    lines.push(isCategoryReport ? 'Reporte de gastos por categoria' : 'Reporte de deudas por deudor');
     lines.push(`Generado: ${now.toLocaleString('es-MX')}`);
     lines.push(`Estados incluidos: ${reportSummary.meta?.statementCount || 0}`);
-    lines.push(`Deudores incluidos: ${reportSummary.meta?.debtorCount || 0}`);
-    lines.push('');
-    const totalAssigned = reportSummary.totals?.totalAssigned ?? 0;
-    lines.push(`Total asignado: ${formatCurrency(totalAssigned)}`);
 
-    (reportSummary.debtors || []).forEach((debtor) => {
-      const debtorTransactions = debtor.transactions || [];
-      lines.push('');
-      lines.push(`${debtor.name} - Total: ${formatCurrency(debtor.totalAssigned)}`);
-      if (includeTransactionsInCopy) {
-        if (debtorTransactions.length === 0) {
-          lines.push('  - Sin transacciones asignadas');
-          return;
-        }
-        debtorTransactions.forEach((txn) => {
-          const prefix = txn.source === 'manual' ? '[Extra] ' : '';
-          lines.push(
-            `  - ${txn.txn_date} · ${prefix}${txn.description} · ${formatCurrency(txn.amount)}`
-          );
-        });
+    if (isCategoryReport) {
+      lines.push(`Categorias: ${reportSummary.totals?.categoryCount || 0}`);
+      lines.push(`Gastos acumulados: ${formatCurrency(reportSummary.totals?.totalExpenses ?? 0)}`);
+      lines.push(`Transacciones de gasto: ${reportSummary.totals?.transactionCount || 0}`);
+      if ((reportSummary.meta?.ignoredNonExpenseCount || 0) > 0) {
+        lines.push(
+          `No consideradas por no ser gasto: ${reportSummary.meta?.ignoredNonExpenseCount || 0}`
+        );
       }
-    });
+      (reportSummary.categories || []).forEach((category) => {
+        const categoryTransactions = category.transactions || [];
+        lines.push('');
+        lines.push(
+          `${category.category} - ${formatCurrency(category.totalAmount)} (${category.percentage}%)`
+        );
+        if (includeTransactionsInCopy) {
+          if (categoryTransactions.length === 0) {
+            lines.push('  - Sin transacciones');
+            return;
+          }
+          categoryTransactions.forEach((txn) => {
+            lines.push(
+              `  - ${txn.txn_date} · ${txn.description} · ${formatCurrency(txn.amount)}`
+            );
+          });
+        }
+      });
+    } else {
+      lines.push(`Deudores incluidos: ${reportSummary.meta?.debtorCount || 0}`);
+      lines.push('');
+      const totalAssigned = reportSummary.totals?.totalAssigned ?? 0;
+      lines.push(`Total asignado: ${formatCurrency(totalAssigned)}`);
+
+      (reportSummary.debtors || []).forEach((debtor) => {
+        const debtorTransactions = debtor.transactions || [];
+        lines.push('');
+        lines.push(`${debtor.name} - Total: ${formatCurrency(debtor.totalAssigned)}`);
+        if (includeTransactionsInCopy) {
+          if (debtorTransactions.length === 0) {
+            lines.push('  - Sin transacciones asignadas');
+            return;
+          }
+          debtorTransactions.forEach((txn) => {
+            const prefix = txn.source === 'manual' ? '[Extra] ' : '';
+            lines.push(
+              `  - ${txn.txn_date} · ${prefix}${txn.description} · ${formatCurrency(txn.amount)}`
+            );
+          });
+        }
+      });
+    }
 
     return lines.join('\n');
   };
@@ -636,184 +702,259 @@ export default function App() {
           </section>
 
           <section className="panel report-module">
-        <div className="report-header">
-          <div>
-            <h2>Reporteria</h2>
-            <p className="hint">
-              Selecciona deudores y estados para generar un reporte con transacciones asignadas.
-            </p>
-          </div>
-          <div className="report-actions">
-            <button
-              className="ghost-button"
-              type="button"
-              onClick={handleGenerateReport}
-              disabled={reportLoading}
-            >
-              Generar reporte
-            </button>
-            <button
-              className="ghost-button"
-              type="button"
-              onClick={handleCopyReport}
-              disabled={!reportSummary}
-            >
-              Copiar
-            </button>
-            <button
-              className="primary-button"
-              type="button"
-              onClick={handleExportPdf}
-              disabled={!reportSummary}
-            >
-              Exportar PDF
-            </button>
-          </div>
-        </div>
-
-        {reportError && <div className="alert">{reportError}</div>}
-        {reportLoading && <div className="loading">Generando reporte...</div>}
-        {reportFeedback && <div className="loading">{reportFeedback}</div>}
-
-        <div className="report-filters">
-          <div className="filter-card">
-            <div className="filter-header">
-              <h4>Estados incluidos</h4>
-              <div className="filter-actions">
+            <div className="report-header">
+              <div>
+                <h2>Reportes</h2>
+                <p className="hint">{selectedReportOption.description}</p>
+              </div>
+              <div className="report-actions">
                 <button
                   className="ghost-button"
                   type="button"
-                  onClick={() => setAllFilters('statementIds', statements)}
+                  onClick={handleGenerateReport}
+                  disabled={reportLoading}
                 >
-                  Todos
+                  Generar reporte
                 </button>
                 <button
                   className="ghost-button"
                   type="button"
-                  onClick={() => clearFilters('statementIds')}
+                  onClick={handleCopyReport}
+                  disabled={!reportSummary}
                 >
-                  Limpiar
+                  Copiar
+                </button>
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={handleExportPdf}
+                  disabled={!reportSummary}
+                >
+                  Exportar PDF
                 </button>
               </div>
             </div>
-            <div className="filter-list">
-              {statements.map((statement) => {
-                const label = `${statement.card_name || 'Estado'} · ${
-                  statement.period_start || 'Periodo'
-                }`;
-                return (
-                  <label key={statement.id} className="filter-item">
-                    <input
-                      type="checkbox"
-                      checked={reportFilters.statementIds.includes(statement.id)}
-                      onChange={() => toggleFilterSelection('statementIds', statement.id)}
-                    />
-                    <span>{label}</span>
-                  </label>
-                );
-              })}
-              {statements.length === 0 && <div className="empty">Sin estados cargados.</div>}
-            </div>
-          </div>
 
-          <div className="filter-card">
-            <div className="filter-header">
-              <h4>Deudores incluidos</h4>
-              <div className="filter-actions">
+            <div className="report-type-tabs" role="tablist" aria-label="Tipos de reporte">
+              {REPORT_TYPE_OPTIONS.map((option) => (
                 <button
-                  className="ghost-button"
+                  key={option.id}
+                  className={selectedReportType === option.id ? 'type-tab active' : 'type-tab'}
                   type="button"
-                  onClick={() => setAllFilters('debtorIds', debtors)}
+                  onClick={() => handleReportTypeChange(option.id)}
                 >
-                  Todos
+                  {option.label}
                 </button>
-                <button
-                  className="ghost-button"
-                  type="button"
-                  onClick={() => clearFilters('debtorIds')}
-                >
-                  Limpiar
-                </button>
-              </div>
-            </div>
-            <div className="filter-list">
-              {debtors.map((debtor) => (
-                <label key={debtor.id} className="filter-item">
-                  <input
-                    type="checkbox"
-                    checked={reportFilters.debtorIds.includes(debtor.id)}
-                    onChange={() => toggleFilterSelection('debtorIds', debtor.id)}
-                  />
-                  <span>{debtor.name}</span>
-                </label>
               ))}
-              {debtors.length === 0 && <div className="empty">Sin deudores activos.</div>}
-            </div>
-          </div>
-        </div>
-
-        <div className="report-options">
-          <label className="filter-item">
-            <input
-              type="checkbox"
-              checked={includeTransactionsInCopy}
-              onChange={() => setIncludeTransactionsInCopy((prev) => !prev)}
-            />
-            <span>Incluir transacciones al copiar</span>
-          </label>
-        </div>
-
-        {reportSummary && (
-          <div ref={reportRef} className="report-output">
-            <div className="report-grid">
-              <div className="report-card">
-                <h3>Resumen general</h3>
-                <p>Estados incluidos: {reportSummary.meta?.statementCount || 0}</p>
-                <p>Deudores incluidos: {reportSummary.meta?.debtorCount || 0}</p>
-                <p>Total asignado: {formatCurrency(reportSummary.totals?.totalAssigned ?? 0)}</p>
-              </div>
             </div>
 
-            <div className="debtor-report-grid">
-              {(reportSummary.debtors || []).map((debtor) => {
-                const debtorTransactions = debtor.transactions || [];
-                return (
-                <div key={debtor.debtorId} className="report-card">
-                  <div className="debtor-header">
-                    <div>
-                      <h3>{debtor.name}</h3>
-                      <p className="list-meta">
-                        {debtorTransactions.length} transacciones asignadas
-                      </p>
-                    </div>
-                    <strong className="strong">{formatCurrency(debtor.totalAssigned)}</strong>
+            {reportError && <div className="alert">{reportError}</div>}
+            {reportLoading && <div className="loading">Generando reporte...</div>}
+            {reportFeedback && <div className="loading">{reportFeedback}</div>}
+
+            <div className="report-filters">
+              <div className="filter-card">
+                <div className="filter-header">
+                  <h4>Estados incluidos</h4>
+                  <div className="filter-actions">
+                    <button
+                      className="ghost-button"
+                      type="button"
+                      onClick={() => setAllFilters('statementIds', statements)}
+                    >
+                      Todos
+                    </button>
+                    <button
+                      className="ghost-button"
+                      type="button"
+                      onClick={() => clearFilters('statementIds')}
+                    >
+                      Limpiar
+                    </button>
                   </div>
-                  <div className="debtor-transactions">
-                    {debtorTransactions.map((txn) => (
-                      <div key={txn.entryId || txn.assignmentId} className="report-item">
-                        <div>
-                          <div className="list-title">
-                            {txn.source === 'manual' ? 'Extra: ' : ''}
-                            {txn.description}
-                          </div>
-                          <div className="list-meta">{txn.txn_date}</div>
-                        </div>
-                        <strong>{formatCurrency(txn.amount)}</strong>
-                      </div>
+                </div>
+                <div className="filter-list">
+                  {statements.map((statement) => {
+                    const label = `${statement.card_name || 'Estado'} · ${
+                      statement.period_start || 'Periodo'
+                    }`;
+                    return (
+                      <label key={statement.id} className="filter-item">
+                        <input
+                          type="checkbox"
+                          checked={reportFilters.statementIds.includes(statement.id)}
+                          onChange={() => toggleFilterSelection('statementIds', statement.id)}
+                        />
+                        <span>{label}</span>
+                      </label>
+                    );
+                  })}
+                  {statements.length === 0 && <div className="empty">Sin estados cargados.</div>}
+                </div>
+              </div>
+
+              {isDebtorReportSelected && (
+                <div className="filter-card">
+                  <div className="filter-header">
+                    <h4>Deudores incluidos</h4>
+                    <div className="filter-actions">
+                      <button
+                        className="ghost-button"
+                        type="button"
+                        onClick={() => setAllFilters('debtorIds', debtors)}
+                      >
+                        Todos
+                      </button>
+                      <button
+                        className="ghost-button"
+                        type="button"
+                        onClick={() => clearFilters('debtorIds')}
+                      >
+                        Limpiar
+                      </button>
+                    </div>
+                  </div>
+                  <div className="filter-list">
+                    {debtors.map((debtor) => (
+                      <label key={debtor.id} className="filter-item">
+                        <input
+                          type="checkbox"
+                          checked={reportFilters.debtorIds.includes(debtor.id)}
+                          onChange={() => toggleFilterSelection('debtorIds', debtor.id)}
+                        />
+                        <span>{debtor.name}</span>
+                      </label>
                     ))}
-                    {debtorTransactions.length === 0 && (
-                      <div className="empty">Sin transacciones asignadas.</div>
+                    {debtors.length === 0 && <div className="empty">Sin deudores activos.</div>}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="report-options">
+              <label className="filter-item">
+                <input
+                  type="checkbox"
+                  checked={includeTransactionsInCopy}
+                  onChange={() => setIncludeTransactionsInCopy((prev) => !prev)}
+                />
+                <span>Incluir detalle de transacciones al copiar</span>
+              </label>
+            </div>
+
+            {reportSummary && (
+              <div ref={reportRef} className="report-output">
+                <div className="report-grid">
+                  <div className="report-card">
+                    <h3>Resumen general</h3>
+                    <p>Estados incluidos: {reportSummary.meta?.statementCount || 0}</p>
+                    {reportSummary.type === REPORT_TYPES.DEBTOR_SUMMARY && (
+                      <>
+                        <p>Deudores incluidos: {reportSummary.meta?.debtorCount || 0}</p>
+                        <p>
+                          Total asignado: {formatCurrency(reportSummary.totals?.totalAssigned ?? 0)}
+                        </p>
+                      </>
+                    )}
+                    {reportSummary.type === REPORT_TYPES.EXPENSES_BY_CATEGORY && (
+                      <>
+                        <p>Categorias: {reportSummary.totals?.categoryCount || 0}</p>
+                        <p>
+                          Gastos acumulados: {formatCurrency(reportSummary.totals?.totalExpenses ?? 0)}
+                        </p>
+                        <p>
+                          Movimientos no considerados: {reportSummary.meta?.ignoredNonExpenseCount || 0}
+                        </p>
+                      </>
                     )}
                   </div>
                 </div>
-              );
-              })}
-              {(reportSummary.debtors || []).length === 0 && (
-                <div className="empty">No hay asignaciones para los filtros seleccionados.</div>
-              )}
-            </div>
-          </div>
-        )}
+
+                {reportSummary.type === REPORT_TYPES.DEBTOR_SUMMARY && (
+                  <div className="debtor-report-grid">
+                    {(reportSummary.debtors || []).map((debtor) => {
+                      const debtorTransactions = debtor.transactions || [];
+                      return (
+                        <div key={debtor.debtorId} className="report-card">
+                          <div className="debtor-header">
+                            <div>
+                              <h3>{debtor.name}</h3>
+                              <p className="list-meta">
+                                {debtorTransactions.length} transacciones asignadas
+                              </p>
+                            </div>
+                            <strong className="strong">{formatCurrency(debtor.totalAssigned)}</strong>
+                          </div>
+                          <div className="debtor-transactions">
+                            {debtorTransactions.map((txn) => (
+                              <div key={txn.entryId || txn.assignmentId} className="report-item">
+                                <div>
+                                  <div className="list-title">
+                                    {txn.source === 'manual' ? 'Extra: ' : ''}
+                                    {txn.description}
+                                  </div>
+                                  <div className="list-meta">{txn.txn_date}</div>
+                                </div>
+                                <strong>{formatCurrency(txn.amount)}</strong>
+                              </div>
+                            ))}
+                            {debtorTransactions.length === 0 && (
+                              <div className="empty">Sin transacciones asignadas.</div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {(reportSummary.debtors || []).length === 0 && (
+                      <div className="empty">No hay asignaciones para los filtros seleccionados.</div>
+                    )}
+                  </div>
+                )}
+
+                {reportSummary.type === REPORT_TYPES.EXPENSES_BY_CATEGORY && (
+                  <div className="category-report-grid">
+                    {(reportSummary.categories || []).map((category) => {
+                      const categoryTransactions = category.transactions || [];
+                      return (
+                        <div key={category.category} className="report-card">
+                          <div className="debtor-header">
+                            <div>
+                              <h3>{category.category}</h3>
+                              <p className="list-meta">
+                                {category.transactionCount} transacciones de gasto
+                              </p>
+                            </div>
+                            <div className="category-summary">
+                              <strong className="strong">{formatCurrency(category.totalAmount)}</strong>
+                              <span className="category-percentage">{category.percentage}%</span>
+                            </div>
+                          </div>
+                          <div className="debtor-transactions">
+                            {categoryTransactions.map((txn) => (
+                              <div key={txn.transactionId} className="report-item">
+                                <div>
+                                  <div className="list-title">{txn.description}</div>
+                                  <div className="list-meta">
+                                    {txn.txn_date} · {txn.merchant || 'Sin merchant'}
+                                  </div>
+                                </div>
+                                <strong>{formatCurrency(txn.amount)}</strong>
+                              </div>
+                            ))}
+                            {categoryTransactions.length === 0 && (
+                              <div className="empty">Sin transacciones en esta categoria.</div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {(reportSummary.categories || []).length === 0 && (
+                      <div className="empty">No hay gastos para los filtros seleccionados.</div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         </>
       ) : (

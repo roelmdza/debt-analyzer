@@ -1,5 +1,10 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
+export const REPORT_TYPES = {
+  DEBTOR_SUMMARY: 'debtor-summary',
+  EXPENSES_BY_CATEGORY: 'expenses-by-category'
+};
+
 async function request(path, options = {}) {
   const response = await fetch(`${API_URL}${path}`, {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
@@ -126,5 +131,12 @@ export async function getReportSummary(filters) {
   return await request('/reports/summary', {
     method: 'POST',
     body: JSON.stringify(filters || {})
+  });
+}
+
+export async function getReport(payload) {
+  return await request('/reports', {
+    method: 'POST',
+    body: JSON.stringify(payload || {})
   });
 }

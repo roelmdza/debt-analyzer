@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { GoogleGenAI } from '@google/genai';
+import { buildCategoryCatalogPrompt } from './transaction-categories.js';
 
 const DEFAULT_MOCK = {
   statement: {
@@ -18,7 +19,7 @@ const DEFAULT_MOCK = {
       amount: 143.2,
       currency: 'USD',
       merchant: 'Super Mart',
-      category: 'Supermercado'
+      category: 'Supermercado y despensa'
     },
     {
       date: '2026-01-05',
@@ -34,7 +35,7 @@ const DEFAULT_MOCK = {
       amount: 12.99,
       currency: 'USD',
       merchant: 'Streaming Pro',
-      category: 'Suscripciones'
+      category: 'Suscripciones digitales'
     },
     {
       date: '2026-01-16',
@@ -42,7 +43,7 @@ const DEFAULT_MOCK = {
       amount: 64.5,
       currency: 'USD',
       merchant: 'Restaurante Luna',
-      category: 'Restaurantes'
+      category: 'Restaurantes y cafeterias'
     },
     {
       date: '2026-01-21',
@@ -50,7 +51,7 @@ const DEFAULT_MOCK = {
       amount: -100,
       currency: 'USD',
       merchant: 'Pago',
-      category: 'Pagos'
+      category: 'Pagos y comisiones bancarias'
     }
   ]
 };
@@ -73,7 +74,13 @@ export async function extractStatement({ filePath, mode, geminiApiKey, model }) 
 
   const contents = [
     {
-      text: 'Extrae del PDF del estado de cuenta la informacion general y todas las transacciones. Devuelve JSON con fields: statement {periodStart, periodEnd, statementDate, cardName, balance, creditLimit, currency} y transactions [{date, description, amount, currency, merchant, category}].'
+      text: [
+        'Extrae del PDF del estado de cuenta la informacion general y todas las transacciones.',
+        'Devuelve JSON con fields: statement {periodStart, periodEnd, statementDate, cardName, balance, creditLimit, currency} y transactions [{date, description, amount, currency, merchant, category}].',
+        'La categoria debe ser SIEMPRE una opcion exacta del siguiente catalogo en espanol (no inventes categorias nuevas):',
+        buildCategoryCatalogPrompt(),
+        "Si no estas seguro, usa 'Otros'."
+      ].join('\n')
     },
     {
       inlineData: {
