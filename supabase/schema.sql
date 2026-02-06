@@ -40,6 +40,18 @@ create table if not exists assignments (
   created_at timestamptz not null default now()
 );
 
+create table if not exists manual_transactions (
+  id uuid primary key default gen_random_uuid(),
+  statement_id uuid not null references statements(id) on delete cascade,
+  debtor_id uuid not null references debtors(id) on delete cascade,
+  txn_date date not null default current_date,
+  description text not null,
+  amount numeric not null,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists idx_transactions_statement on transactions(statement_id);
 create index if not exists idx_assignments_transaction on assignments(transaction_id);
 create index if not exists idx_assignments_debtor on assignments(debtor_id);
+create index if not exists idx_manual_transactions_debtor on manual_transactions(debtor_id);
+create index if not exists idx_manual_transactions_statement on manual_transactions(statement_id);

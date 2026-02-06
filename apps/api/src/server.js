@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import debtorsRouter from './routes/debtors.js';
+import manualTransactionsRouter from './routes/manual-transactions.js';
 import statementsRouter from './routes/statements.js';
 import transactionsRouter from './routes/transactions.js';
 import reportsRouter from './routes/reports.js';
@@ -42,6 +43,7 @@ app.get('/health', (req, res) => {
 });
 
 app.use('/debtors', debtorsRouter);
+app.use('/manual-transactions', manualTransactionsRouter);
 app.use('/statements', statementsRouter);
 app.use('/', transactionsRouter);
 app.use('/reports', reportsRouter);
