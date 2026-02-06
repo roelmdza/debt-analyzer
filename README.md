@@ -21,9 +21,11 @@ Aplicacion web para gestionar y distribuir gastos de tarjeta de credito con extr
    - Web: `cd apps/web && npm run dev`
 
 ## Extraccion
-- Modo mock: `EXTRACTION_MODE=mock` (por defecto). No requiere PDF.
-- Modo Gemini: `EXTRACTION_MODE=gemini` + `GEMINI_API_KEY`.
+- Modo mock: `EXTRACTION_MODE=mock`. No requiere PDF.
+- Modo Gemini (por defecto): `EXTRACTION_MODE=gemini` + `GEMINI_API_KEY`.
+  - Modelo sugerido: `GEMINI_MODEL=gemini-3-flash-preview`.
   - El endpoint `POST /statements/:id/extract` acepta PDF via `file` (multipart/form-data).
+  - La integracion usa el SDK oficial de Google (`@google/genai`).
 
 ## Endpoints principales
 - `GET /debtors`, `POST /debtors`, `PATCH /debtors/:id`, `DELETE /debtors/:id`

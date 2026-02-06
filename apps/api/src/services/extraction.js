@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { GoogleGenAI } from '@google/genai';
 
 const DEFAULT_MOCK = {
   statement: {
@@ -70,52 +71,45 @@ export async function extractStatement({ filePath, mode, geminiApiKey, model }) 
   const pdfBytes = await fs.readFile(filePath);
   const pdfBase64 = pdfBytes.toString('base64');
 
-  const payload = {
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          {
-            text: 'Extrae del PDF del estado de cuenta la informacion general y todas las transacciones. Devuelve JSON con fields: statement {periodStart, periodEnd, statementDate, cardName, balance, creditLimit, currency} y transactions [{date, description, amount, currency, merchant, category}].'
-          },
-          {
-            inline_data: {
-              mime_type: 'application/pdf',
-              data: pdfBase64
-            }
-          }
-        ]
-      }
-    ],
-    generationConfig: {
-      temperature: 0.2
-    }
-  };
-
-  const resolvedModel = model || 'gemini-1.5-pro';
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${resolvedModel}:generateContent?key=${geminiApiKey}`,
+  const contents = [
     {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      text: 'Extrae del PDF del estado de cuenta la informacion general y todas las transacciones. Devuelve JSON con fields: statement {periodStart, periodEnd, statementDate, cardName, balance, creditLimit, currency} y transactions [{date, description, amount, currency, merchant, category}].'
+    },
+    {
+      inlineData: {
+        mimeType: 'application/pdf',
+        data: pdfBase64
+      }
     }
-  );
+  ];
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Gemini extraction failed: ${response.status} ${errorText}`);
-  }
+  const resolvedModel = model || 'gemini-3-flash-preview';
+  const ai = new GoogleGenAI({ apiKey: geminiApiKey });
+  const response = await ai.models.generateContent({
+    model: resolvedModel,
+    contents,
+    config: {
+      temperature: 0.2,
+      responseMimeType: 'application/json'
+    }
+  });
 
-  const data = await response.json();
-  const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  const content = response?.text;
   if (!content) {
     throw new Error('Gemini extraction returned empty response');
   }
 
   try {
-    return JSON.parse(content);
+    return JSON.parse(stripJsonFence(content));
   } catch (error) {
     throw new Error('Gemini extraction did not return valid JSON');
   }
+}
+
+function stripJsonFence(text) {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('```')) {
+    return trimmed.replace(/^```[a-zA-Z]*\n?/, '').replace(/```$/, '').trim();
+  }
+  return trimmed;
 }
