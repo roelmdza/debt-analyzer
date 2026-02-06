@@ -34,7 +34,7 @@ router.post('/upload', upload.single('file'), async (req, res) => {
       return res.status(400).json({ error: 'Missing PDF file' });
     }
 
-    const mode = process.env.EXTRACTION_MODE || 'mock';
+    const mode = process.env.EXTRACTION_MODE || 'gemini';
     const { statement, transactions } = await extractStatement({
       filePath: req.file.path,
       mode,
@@ -110,7 +110,7 @@ router.post('/:id/extract', upload.single('file'), async (req, res) => {
       return res.status(400).json({ error: 'Missing PDF file' });
     }
 
-    const mode = process.env.EXTRACTION_MODE || 'mock';
+    const mode = process.env.EXTRACTION_MODE || 'gemini';
     const { statement, transactions } = await extractStatement({
       filePath: req.file?.path,
       mode,
