@@ -48,6 +48,27 @@ export async function getStatements() {
   return data.statements || [];
 }
 
+export async function deleteStatement(id) {
+  await request(`/statements/${id}`, { method: 'DELETE' });
+}
+
+export async function getManualTransactions(statementId) {
+  const data = await request(`/manual-transactions?statementId=${statementId}`);
+  return data.manualTransactions || [];
+}
+
+export async function createManualTransaction(payload) {
+  const data = await request('/manual-transactions', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return data.manualTransaction;
+}
+
+export async function deleteManualTransaction(id) {
+  await request(`/manual-transactions/${id}`, { method: 'DELETE' });
+}
+
 export async function uploadStatement(file) {
   const formData = new FormData();
   formData.append('file', file);
@@ -99,4 +120,11 @@ export async function deleteAssignment(id) {
 
 export async function getStatementReport(statementId) {
   return await request(`/reports/statement/${statementId}`);
+}
+
+export async function getReportSummary(filters) {
+  return await request('/reports/summary', {
+    method: 'POST',
+    body: JSON.stringify(filters || {})
+  });
 }

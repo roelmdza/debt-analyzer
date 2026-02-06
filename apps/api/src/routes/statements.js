@@ -104,6 +104,16 @@ router.get('/:id', async (req, res) => {
   return res.json({ statement: data });
 });
 
+router.delete('/:id', async (req, res) => {
+  const { error } = await supabase.from('statements').delete().eq('id', req.params.id);
+
+  if (error) {
+    return res.status(500).json({ error: error.message });
+  }
+
+  return res.status(204).send();
+});
+
 router.post('/:id/extract', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) {
