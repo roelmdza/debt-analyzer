@@ -5,6 +5,7 @@ import path from 'node:path';
 import { supabase } from '../db.js';
 import { extractStatement } from '../services/extraction.js';
 import { normalizeTransactionCategory } from '../services/transaction-categories.js';
+import { parseDate } from '../utils/dates.js';
 
 const router = Router();
 
@@ -57,9 +58,9 @@ router.post('/upload', upload.single('file'), async (req, res) => {
     const { data: created, error: createError } = await supabase
       .from('statements')
       .insert({
-        period_start: statement?.periodStart || null,
-        period_end: statement?.periodEnd || null,
-        statement_date: statement?.statementDate || null,
+        period_start: parseDate(statement?.periodStart) || null,
+        period_end: parseDate(statement?.periodEnd) || null,
+        statement_date: parseDate(statement?.statementDate) || null,
         card_name: statement?.cardName || null,
         balance: statement?.balance ?? null,
         credit_limit: statement?.creditLimit ?? null,
@@ -74,7 +75,7 @@ router.post('/upload', upload.single('file'), async (req, res) => {
 
     const mapped = (transactions || []).map((txn) => ({
       statement_id: created.id,
-      txn_date: txn.date,
+      txn_date: parseDate(txn.date),
       description: txn.description,
       amount: txn.amount,
       currency: txn.currency || statement?.currency || 'USD',

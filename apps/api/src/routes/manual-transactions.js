@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { supabase } from '../db.js';
+import { parseDate } from '../utils/dates.js';
 
 const router = Router();
 
@@ -45,7 +46,7 @@ router.post('/', async (req, res) => {
     amount
   };
   if (txnDate) {
-    payload.txn_date = txnDate;
+    payload.txn_date = parseDate(txnDate);
   }
   const { data, error } = await supabase
     .from('manual_transactions')
